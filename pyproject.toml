@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "datacuse-mcp-server"
+version = "0.2.0"
+description = "MCP server for Syracuse open data across ArcGIS Hub and ArcGIS REST"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "datacuse_mcp" }]
+dependencies = [
+  "fastmcp>=2.0.0",
+  "requests>=2.31.0",
+  "beautifulsoup4>=4.12.0",
+  "playwright>=1.51.0",
+]
+
+[project.scripts]
+datacuse-mcp = "datacuse_mcp_server.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/datacuse_mcp_server"]
