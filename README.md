@@ -1,95 +1,96 @@
 # Datacuse MCP Server
 
-`datacuse-mcp-server` is a remote-capable MCP server for Syracuse, Onondaga County, and related public data.
+`datacuse-mcp-server` is an MCP server for Syracuse, Onondaga County, and related public data. It exposes 38 tools to any MCP client (ChatGPT Developer Mode, Claude, or others):
 
-It combines:
-- Syracuse ArcGIS Hub discovery from `data.syr.gov`
-- raw Syracuse ArcGIS REST services
-- Onondaga County Public Libraries branch, event, stats, and Polaris catalog access
+- Syracuse ArcGIS Hub discovery from `data.syr.gov` plus raw ArcGIS REST services
+- Onondaga County Public Libraries (OCPL) branches, LibCal events, IMLS annual stats, and Polaris catalog search/detail/availability
+- OCPL patron-account actions (holds, renewals, loans) via a live Playwright browser session or barcode/PIN login
 - curated Onondaga County, New York State, and federal data sources
-- live Census, BLS, and Health Data NY adapters
-
-## What This Is
-
-This project is an MCP server you can connect to ChatGPT in Developer Mode or any other MCP client.
-
-It is designed to help with:
-- finding Syracuse-area public datasets
-- inspecting ArcGIS layers and querying records
-- exploring OCPL branches, events, and catalog records
-- placing OCPL holds through a live browser-assisted session
-- pulling a few high-value official state and federal indicators for Syracuse and Onondaga County
+- live Census ACS, BLS LAUS, and Health Data NY adapters
 
 ## What This Is Not
 
-This project is not:
-- a general-purpose city data warehouse
-- an official City of Syracuse or OCPL product
-- a background ETL pipeline
-- a secure multi-user hosted service out of the box
-- a complete patron-account automation platform
+- not a general-purpose city data warehouse or background ETL pipeline
+- not an official City of Syracuse or OCPL product
+- not a secure multi-user hosted service out of the box (see Security)
+- not a complete patron-account automation platform
 
-Important limitations:
-- OCPL authenticated actions depend on a live Playwright browser session
-- some sources are scraped from public pages and may drift if upstream markup changes
-- test coverage is limited to pure helper functions; live adapters are not covered
-- this repo should not be exposed publicly without adding authentication and access controls
+Limitations:
 
-## Repo Layout
+- OCPL authenticated actions depend on a live Playwright browser session or a barcode/PIN login against Polaris HTML; both can drift if upstream markup changes
+- some sources are scraped from public pages (branches, events, catalog) rather than formal APIs
+- tests mock all upstream HTTP and the browser; live adapters are smoke-tested manually, not in CI
+- the in-process cache is per-server-process, which is fine for stdio and single-instance HTTP
 
-- [`src/datacuse_mcp_server/server.py`](src/datacuse_mcp_server/server.py)
-  Single-file MCP server implementation, including adapters, normalization, and tools.
-- [`pyproject.toml`](pyproject.toml)
-  Package metadata, dependencies, and CLI entrypoint.
-- [`README.md`](README.md)
-  Setup, usage, scope, and connector instructions.
-- [`LICENSE`](LICENSE)
-  MIT license.
-- `data/` (created at runtime, not in the repo)
-  Local runtime artifacts only, including the Playwright profile.
-  This is ignored by git and should not be committed.
+## Install
 
-## Main Capabilities
+Requires Python 3.11+.
+
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+python -m playwright install chromium   # only needed for browser-backed library tools
+```
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -e .
+python -m playwright install chromium
+```
+
+## Run
+
+### Stdio (default)
+
+```bash
+datacuse-mcp
+```
+
+Stdio is the recommended mode for local MCP clients, and the only mode where the credential/browser account tools work by default.
+
+### HTTP (localhost by default)
+
+```bash
+MCP_TRANSPORT=http MCP_HTTP_HOST=127.0.0.1 MCP_HTTP_PORT=2091 MCP_HTTP_PATH=/mcp datacuse-mcp
+# endpoint: http://127.0.0.1:2091/mcp
+```
+
+HTTP mode security defaults:
+
+- binds `127.0.0.1` unless you set `MCP_HTTP_HOST`; binding a non-loopback host is refused unless `MCP_HTTP_AUTH_TOKEN` is set or you explicitly set `DATACUSE_ALLOW_UNAUTHENTICATED_HTTP=1` (for example behind a reverse proxy that provides auth)
+- set `MCP_HTTP_AUTH_TOKEN=<secret>` before starting to require `Authorization: Bearer <secret>` from clients
+- barcode/PIN tools and authenticated-browser tools are **disabled over HTTP by default**, even on localhost — a tunnel (ngrok etc.) makes a localhost server public. Set `DATACUSE_ALLOW_CREDENTIAL_TOOLS_HTTP=1` to opt in, only behind authentication you control
+
+### Connect to ChatGPT
+
+ChatGPT Developer Mode expects a remote MCP server over streaming HTTP, so local development usually needs a tunnel:
+
+1. Start the server in HTTP mode, ideally with `MCP_HTTP_AUTH_TOKEN` set.
+2. Start a tunnel such as `ngrok http 2091`.
+3. In ChatGPT, enable Developer Mode and create an app for `https://your-subdomain.ngrok-free.app/mcp`.
+
+If you change tools or descriptions, refresh/reconnect the app so it reloads the tool manifest. Note the credential-tool gating above: holds over a tunnel require the explicit opt-in.
+
+## Tools (38)
 
 ### Syracuse open data
-
-- search Hub and REST-backed Syracuse datasets
-- inspect dataset metadata
-- list ArcGIS layers and tables
-- query features from public ArcGIS services
-- compare Hub and REST representations
-- generate product ideas from real available datasets
-
-### OCPL library data
-
-- search the Polaris catalog
-- inspect item detail and branch-level availability
-- list branches and LibCal events
-- pull annual library stats
-- log into OCPL through a live Playwright browser session
-- place and verify holds with the browser-backed workflow
-
-### County, state, and federal data
-
-- list curated geographic data sources relevant to Syracuse and Onondaga County
-- query Census ACS
-- fetch BLS unemployment series
-- search and query Health Data NY datasets
-
-## Main Tools
-
-### Core data tools
 
 - `list_sources()`
 - `search_datasets(...)`
 - `get_dataset(...)`
 - `list_layers(...)`
-- `query_features(...)`
+- `query_features(...)` — `where`/`order_by` pass through to ArcGIS by design (read-only public data); `bbox`/`out_fields` are shape-validated
 - `sample_records(...)`
 - `compare_sources(...)`
 - `suggest_products(...)`
 
-### OCPL catalog and account tools
+### OCPL catalog and browser account tools
 
 - `search_library_catalog(...)`
 - `get_library_item(...)`
@@ -103,7 +104,15 @@ Important limitations:
 - `list_library_holds_browser()`
 - `renew_library_items_browser(...)`
 - `place_library_hold_browser(...)`
-- `manage_library_book(...)`
+- `manage_library_book(...)` — high-level search/availability/hold/verify workflow; prefer this for plain-English requests
+
+### OCPL barcode/PIN account tools (stdio-only by default)
+
+- `get_library_account(barcode, pin)`
+- `list_library_loans(barcode, pin)`
+- `list_library_holds(barcode, pin)`
+- `renew_library_items(barcode, pin, ...)`
+- `place_library_hold(item, barcode, pin, ...)`
 
 ### OCPL non-account tools
 
@@ -121,90 +130,22 @@ Important limitations:
 - `get_census_profile(...)`
 - `get_bls_unemployment(...)`
 - `search_health_data_ny_datasets(...)`
-- `query_health_data_ny(...)`
-
-## Install
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\activate
-pip install -e .
-python -m playwright install chromium
-```
-
-## Run Locally
-
-### StdIO mode
-
-```powershell
-datacuse-mcp
-```
-
-### HTTP mode
-
-```powershell
-$env:MCP_TRANSPORT = "http"
-$env:MCP_HTTP_HOST = "127.0.0.1"
-$env:MCP_HTTP_PORT = "2091"
-$env:MCP_HTTP_PATH = "/mcp"
-
-datacuse-mcp
-```
-
-Your local MCP endpoint will be:
-
-```text
-http://127.0.0.1:2091/mcp
-```
-
-## Connect to ChatGPT
-
-ChatGPT Developer Mode expects a remote MCP server using SSE or streaming HTTP, so for local development you usually need a tunnel.
-
-Typical local flow:
-
-1. Start the MCP server in HTTP mode.
-2. Start a tunnel such as:
-
-```powershell
-ngrok http 2091
-```
-
-3. In ChatGPT:
-   - enable Developer Mode
-   - create an app for your remote MCP endpoint
-   - use the public URL with `/mcp`, for example:
-
-```text
-https://your-subdomain.ngrok-free.app/mcp
-```
-
-If you change tools or descriptions, refresh or reconnect the app in ChatGPT so it reloads the tool manifest.
+- `query_health_data_ny(...)` — `select`/`where`/`order` pass through to Socrata (SoQL) by design (read-only public data); county/municipality filters are escaped and column names validated
 
 ## OCPL Browser Login
 
-Authenticated OCPL actions use a live Playwright browser session kept open inside the MCP server.
-
-Use this sequence:
+Authenticated browser actions use a live Playwright session kept open inside the MCP server:
 
 1. `open_library_login_browser()`
 2. complete the OCPL login in the opened browser window
-3. keep that server-side browser session open while using browser-backed account tools
-4. use:
-   - `get_library_session_state()`
-   - `place_library_hold_browser(...)`
-   - `list_library_holds_browser()`
-   - `list_library_loans_browser()`
-   - `renew_library_items_browser(...)`
-5. call `close_library_browser_session()` when you are done
+3. use `get_library_session_state()`, `place_library_hold_browser(...)`, `list_library_holds_browser()`, `list_library_loans_browser()`, `renew_library_items_browser(...)`
+4. `close_library_browser_session()` when done
 
-The Playwright profile is stored under `OCPL_PLAYWRIGHT_PROFILE_DIR`, but authenticated library actions rely on the live in-memory browser session, not just the on-disk profile.
+The Playwright profile is stored under `OCPL_PLAYWRIGHT_PROFILE_DIR` (default `data/ocpl_playwright_profile` relative to the working directory), but authenticated actions rely on the live in-memory session, not just the on-disk profile. Treat that profile directory as a credential: it is git-ignored and must not be committed or shared.
 
 ## Plain-English Prompting
 
-For the best ChatGPT results, be explicit about the app and the intent.
-
-Good examples:
+Be explicit about the app and the intent:
 
 ```text
 Use the Syracuse Data connector to find 5 recent baseball books in the OCPL catalog and show their availability.
@@ -214,62 +155,64 @@ Use the Syracuse Data connector to find 5 recent baseball books in the OCPL cata
 Use the Syracuse Data connector to place a hold on "Scholastic year in sports 2024" for pickup at Petit Branch Library. If login is required, tell me to open the OCPL browser login first, then verify the hold appears.
 ```
 
-```text
-Use Syracuse Data to search Syracuse housing datasets and compare the Hub and REST versions.
-```
-
-For simpler library workflows, prefer `manage_library_book(...)`.
-
 ## Configuration
 
-### Syracuse and OCPL
+All configuration is via environment variables, read at startup.
 
-- `SYRACUSE_ARCGIS_BASE_URL`
-- `SYRACUSE_HUB_BASE_URL`
-- `SYRACUSE_HUB_SHARING_BASE_URL`
-- `SYRACUSE_HUB_SITE_ITEM_ID`
-- `SYRACUSE_HUB_PUBLIC_GROUP_ID`
-- `OCPL_BASE_URL`
-- `OCPL_LOCATIONS_URL`
-- `OCPL_LIBCAL_BASE_URL`
-- `OCPL_LIBCAL_HOME_URL`
-- `OCPL_CATALOG_BASE_URL`
-- `OCPL_CATALOG_SEARCH_URL`
-- `OCPL_PLAYWRIGHT_PROFILE_DIR`
-- `OCPL_PLAYWRIGHT_LOGIN_TIMEOUT_SECS`
+### Transport and security
+
+- `MCP_TRANSPORT` — `stdio` (default) or `http`
+- `MCP_HTTP_HOST` (default `127.0.0.1`), `MCP_HTTP_PORT` (default `2091`), `MCP_HTTP_PATH` (default `/mcp`)
+- `MCP_HTTP_AUTH_TOKEN` — optional bearer token required from HTTP clients
+- `DATACUSE_ALLOW_CREDENTIAL_TOOLS_HTTP=1` — opt in to credential/browser tools over HTTP
+- `DATACUSE_ALLOW_UNAUTHENTICATED_HTTP=1` — allow non-loopback HTTP bind without a token
+- `DATACUSE_REQUEST_TIMEOUT_SECS` (default 30), `DATACUSE_MAX_RESPONSE_BYTES` (default 25 MiB), `DATASET_CACHE_TTL_SECS` (default 3600)
+
+### Syracuse and OCPL endpoints
+
+- `SYRACUSE_ARCGIS_BASE_URL`, `SYRACUSE_HUB_BASE_URL`, `SYRACUSE_HUB_SHARING_BASE_URL`, `SYRACUSE_HUB_SITE_ITEM_ID`, `SYRACUSE_HUB_PUBLIC_GROUP_ID`
+- `OCPL_BASE_URL`, `OCPL_LOCATIONS_URL`, `OCPL_LIBCAL_BASE_URL`, `OCPL_LIBCAL_HOME_URL`
+- `OCPL_CATALOG_BASE_URL`, `OCPL_CATALOG_SEARCH_URL`
+- `OCPL_PLAYWRIGHT_PROFILE_DIR`, `OCPL_PLAYWRIGHT_LOGIN_TIMEOUT_SECS`
 
 ### External official APIs
 
 - `IMLS_PLS_FY2023_ZIP_URL`
 - `CENSUS_API_BASE_URL`
 - `BLS_PUBLIC_API_URL`
-- `HEALTH_DATA_NY_CATALOG_API_URL`
-- `HEALTH_DATA_NY_RESOURCE_BASE_URL`
+- `HEALTH_DATA_NY_CATALOG_API_URL`, `HEALTH_DATA_NY_RESOURCE_BASE_URL`
 
-### MCP transport
+## Repo Layout
 
-- `DATASET_CACHE_TTL_SECS`
-- `MCP_TRANSPORT`
-- `MCP_HTTP_HOST`
-- `MCP_HTTP_PORT`
-- `MCP_HTTP_PATH`
+- [`src/datacuse_mcp_server/config.py`](src/datacuse_mcp_server/config.py) — environment, constants, curated inventories, credential-tool gating
+- [`src/datacuse_mcp_server/http.py`](src/datacuse_mcp_server/http.py) — bounded cache, retries for idempotent reads, response size caps, redirect guard
+- [`src/datacuse_mcp_server/arcgis.py`](src/datacuse_mcp_server/arcgis.py) — Syracuse Hub + REST adapters
+- [`src/datacuse_mcp_server/ocpl_catalog.py`](src/datacuse_mcp_server/ocpl_catalog.py) — Polaris search/detail/availability/login; scraped URLs are host-checked before fetching or posting credentials
+- [`src/datacuse_mcp_server/ocpl_browser.py`](src/datacuse_mcp_server/ocpl_browser.py) — Playwright session, holds, renewals (Playwright imported lazily)
+- [`src/datacuse_mcp_server/ocpl_content.py`](src/datacuse_mcp_server/ocpl_content.py) — branches, events, IMLS stats
+- [`src/datacuse_mcp_server/geo.py`](src/datacuse_mcp_server/geo.py) — geographic inventory, Census, Health Data NY helpers
+- [`src/datacuse_mcp_server/tools.py`](src/datacuse_mcp_server/tools.py) — the 38 MCP tool definitions
+- [`src/datacuse_mcp_server/server.py`](src/datacuse_mcp_server/server.py) — entry point; re-exports module names for backwards compatibility
+- [`tests/`](tests/) — mocked adapter/security/gating tests plus a tool name/signature snapshot; no network or credentials needed
+- `data/` (created at runtime, git-ignored) — local runtime artifacts including the Playwright profile
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+python -m pytest -q
+ruff check src tests
+ruff format --check src tests
+```
+
+CI runs lint, format check, and the test suite on Python 3.11–3.13.
 
 ## Security Notes
 
-- Do not commit `.venv/` or `data/`
-- Do not commit the Playwright OCPL browser profile
-- Do not expose this server publicly without authentication if you keep browser-backed library tools enabled
-- If library credentials were ever pasted into chat, rotate the PIN
-- If you want to clear local OCPL session state, delete the local Playwright profile and reopen the browser login flow
-
-## GitHub Prep
-
-Before pushing this repo:
-
-1. Verify `data/` is ignored
-2. Verify `.venv/` is ignored
-3. Verify no local secrets or session artifacts are staged
-4. Initialize a fresh git repo in this folder if you want this project independent from any parent repo
+- Do not commit `.venv/`, `data/`, or the Playwright OCPL browser profile.
+- Do not expose this server publicly without authentication; see the HTTP defaults above.
+- Barcode/PIN values passed as tool arguments transit your MCP client and chat history. Prefer the browser-login flow, and rotate the PIN if it was ever pasted into a chat you do not control.
+- To clear local OCPL session state, close the browser session and delete the local Playwright profile.
 
 ## License
 
