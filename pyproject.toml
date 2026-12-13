@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "datacuse-mcp-server"
 version = "0.2.0"
-description = "MCP server for Syracuse open data across ArcGIS Hub and ArcGIS REST"
+description = "MCP server for Syracuse open data, OCPL library catalog and events, Census, BLS, and Health Data NY"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "datacuse_mcp" }]
+authors = [{ name = "Sam Edelstein" }]
 dependencies = [
   "fastmcp>=2.0.0",
   "requests>=2.31.0",
