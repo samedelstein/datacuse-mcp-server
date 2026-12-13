@@ -32,21 +32,21 @@ This project is not:
 Important limitations:
 - OCPL authenticated actions depend on a live Playwright browser session
 - some sources are scraped from public pages and may drift if upstream markup changes
-- this repo does not include tests yet
+- test coverage is limited to pure helper functions; live adapters are not covered
 - this repo should not be exposed publicly without adding authentication and access controls
 
 ## Repo Layout
 
-- [`src/datacuse_mcp_server/server.py`](/C:/Users/samie/syracuse_data/src/datacuse_mcp_server/server.py)
+- [`src/datacuse_mcp_server/server.py`](src/datacuse_mcp_server/server.py)
   Single-file MCP server implementation, including adapters, normalization, and tools.
-- [`pyproject.toml`](/C:/Users/samie/syracuse_data/pyproject.toml)
+- [`pyproject.toml`](pyproject.toml)
   Package metadata, dependencies, and CLI entrypoint.
-- [`README.md`](/C:/Users/samie/syracuse_data/README.md)
+- [`README.md`](README.md)
   Setup, usage, scope, and connector instructions.
-- [`LICENSE`](/C:/Users/samie/syracuse_data/LICENSE)
+- [`LICENSE`](LICENSE)
   MIT license.
-- [`data/`](/C:/Users/samie/syracuse_data/data)
-  Local runtime artifacts only.
+- `data/` (created at runtime, not in the repo)
+  Local runtime artifacts only, including the Playwright profile.
   This is ignored by git and should not be committed.
 
 ## Main Capabilities

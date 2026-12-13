@@ -83,7 +83,7 @@ HEALTH_DATA_NY_RESOURCE_BASE_URL = os.getenv(
 REQUEST_TIMEOUT_SECS = 30
 DATASET_CACHE_TTL_SECS = int(os.getenv("DATASET_CACHE_TTL_SECS", "3600"))
 
-DEFAULT_HTTP_HOST = os.getenv("MCP_HTTP_HOST", "0.0.0.0")
+DEFAULT_HTTP_HOST = os.getenv("MCP_HTTP_HOST", "127.0.0.1")
 DEFAULT_HTTP_PORT = int(os.getenv("MCP_HTTP_PORT", "2091"))
 DEFAULT_HTTP_PATH = os.getenv("MCP_HTTP_PATH", "/mcp")
 
@@ -630,6 +630,9 @@ def _parse_rest_dataset_id(dataset_id: str) -> tuple[str, str, str, int]:
     if len(parts) != 4:
         raise ValueError("REST dataset IDs must be folder/service/type/layer_id")
     folder, name, service_type, layer_id_raw = parts
+    for segment in (folder, name, service_type):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", segment) or segment in {".", ".."}:
+            raise ValueError("Invalid REST dataset ID segment")
     return folder, name, service_type, int(layer_id_raw)
 
 
@@ -655,8 +658,8 @@ def _clean_text(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, list):
-        return " ".join(_clean_text(v) for v in value)
-    return str(value)
+        return " ".join(part for part in (_clean_text(v) for v in value) if part)
+    return re.sub(r"\s+", " ", str(value)).strip()
 
 
 def _topic_guess(*values: Any) -> str:
@@ -887,6 +890,8 @@ def _extract_js_embedded_url(value: str) -> str:
 def _match_pickup_branch(option_text: str, requested_branch: str) -> bool:
     left = re.sub(r"[^a-z0-9]+", " ", option_text.lower()).strip()
     right = re.sub(r"[^a-z0-9]+", " ", requested_branch.lower()).strip()
+    if not right or not left:
+        return False
     return right in left or left in right
 
 
@@ -1148,6 +1153,10 @@ def _parse_detail_page(html: str, item_url: str) -> dict[str, Any]:
 
 def _get_catalog_item_detail(item_ref_or_url: str) -> dict[str, Any]:
     if item_ref_or_url.startswith("http"):
+        parsed = urlparse(item_ref_or_url)
+        allowed_host = urlparse(OCPL_CATALOG_BASE_URL).hostname
+        if parsed.scheme != "https" or parsed.hostname != allowed_host:
+            raise ValueError("Catalog item URLs must be on the OCPL catalog host")
         detail_url = item_ref_or_url
     else:
         control_number = _extract_polaris_item_control_number(item_ref_or_url)
@@ -2995,6 +3004,8 @@ def query_health_data_ny(
     limit: int = 25,
 ) -> dict[str, Any]:
     """Query a Health Data NY dataset through its official SODA endpoint, with optional county or municipality filters."""
+    if not re.fullmatch(r"[a-z0-9]{4}-[a-z0-9]{4}", dataset_id):
+        raise ValueError("Invalid Health Data NY dataset ID")
     detail = _health_catalog_detail(dataset_id)
     summary = _health_dataset_summary(detail)
     clauses: list[str] = []
