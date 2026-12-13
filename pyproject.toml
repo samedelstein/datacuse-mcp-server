@@ -4,17 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "datacuse-mcp-server"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server for Syracuse open data, OCPL library catalog and events, Census, BLS, and Health Data NY"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Sam Edelstein" }]
 dependencies = [
-  "fastmcp>=2.0.0",
-  "requests>=2.31.0",
-  "beautifulsoup4>=4.12.0",
-  "playwright>=1.51.0",
+  "fastmcp>=2.0.0,<5",
+  "requests>=2.31.0,<3",
+  "beautifulsoup4>=4.12.0,<5",
+  "playwright>=1.51.0,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "ruff>=0.6",
 ]
 
 [project.scripts]
@@ -22,3 +28,13 @@ datacuse-mcp = "datacuse_mcp_server.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/datacuse_mcp_server"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
